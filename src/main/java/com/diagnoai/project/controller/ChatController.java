@@ -1,5 +1,6 @@
 package com.diagnoai.project.controller;
 
+import cn.hutool.log.Log;
 import com.diagnoai.project.advisor.CustomChatMemoryAdvisor;
 import com.diagnoai.project.advisor.CustomStreamLoggerAndMessage2DBAdvisor;
 import com.diagnoai.project.advisor.NetworkSearchAdvisor;
@@ -38,13 +39,18 @@ import java.util.List;
 @Slf4j
 public class ChatController {
     @Value("${spring.ai.openai.base-url}")
-    private String baseUrl;
+    private String openAiBaseUrl;
     @Value("${spring.ai.openai.api-key}")
-    private String apiKey;
+    private String openAiApiKey;
+    @Value("${spring.ai.deepseek.base-url}")
+    private String deepseekBaseUrl;
+    @Value("${spring.ai.deepseek.api-key}")
+    private String deepseekApiKey;
     @Resource
     private ChatMessageMapper chatMessageMapper;
+
     @Resource
-    private TransactionTemplate transactionTemplate;
+    TransactionTemplate transactionTemplate;
     @Resource
     private SearXNGService searXNGService;
     @Resource
@@ -73,6 +79,22 @@ public class ChatController {
         Double temperature = aiChatReqVO.getTemperature();
         // 是否开启联网搜索
         boolean networkSearch = aiChatReqVO.getNetworkSearch();
+
+        // 根据模型名称路由到不同的 API
+        String baseUrl;
+        String apiKey;
+        if (modelName != null && modelName.startsWith("deepseek")) {
+            // DeepSeek 系列模型
+            baseUrl = deepseekBaseUrl;
+            apiKey = deepseekApiKey;
+            log.info("使用 DeepSeek API: baseUrl={}, modelName={}", baseUrl, modelName);
+        } else {
+            // 默认使用 OpenAI/Qwen API
+            baseUrl = openAiBaseUrl;
+            apiKey = openAiApiKey;
+            log.info("使用阿里云 DashScope API: baseUrl={}, modelName={}", baseUrl, modelName);
+        }
+
         // 构建 ChatModel
         ChatModel chatModel = OpenAiChatModel.builder()
                 .openAiApi(OpenAiApi.builder()
@@ -96,11 +118,12 @@ public class ChatController {
         // 是否开启了联网搜索
         if (networkSearch) {
             advisors.add(new NetworkSearchAdvisor(searXNGService, searchResultContentFetcherService));
-           // advisors.add(new CustomChatMemoryAdvisor(chatMessageMapper, aiChatReqVO, 50));
         } else {
             // 添加自定义对话记忆 Advisor（以最新的 50 条消息作为记忆）
             advisors.add(new CustomChatMemoryAdvisor(chatMessageMapper, aiChatReqVO, 50));
         }
+        // 添加自定义打印流式对话日志 Advisor
+        advisors.add(new CustomStreamLoggerAndMessage2DBAdvisor(chatMessageMapper, aiChatReqVO, transactionTemplate));
 
         // 应用 Advisor 集合
         chatClientRequestSpec.advisors(advisors);

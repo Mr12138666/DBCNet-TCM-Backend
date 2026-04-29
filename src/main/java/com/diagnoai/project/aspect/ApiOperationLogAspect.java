@@ -83,11 +83,17 @@ public class ApiOperationLogAspect {
     }
 
     /**
-     * 转 JSON 字符串
-     * @return
+     * 转 JSON 字符串，对不可序列化的对象（如 MultipartFile）返回类型名占位
      */
     private Function<Object, String> toJsonStr() {
-        return JsonUtil::toJsonString;
+        return arg -> {
+            if (arg == null) return "null";
+            try {
+                return JsonUtil.toJsonString(arg);
+            } catch (Exception e) {
+                return "[non-serializable: " + arg.getClass().getSimpleName() + "]";
+            }
+        };
     }
 
 }

@@ -9,6 +9,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import java.util.Optional;
 
@@ -73,7 +74,24 @@ public class GlobalExceptionHandler {
     @ExceptionHandler({ Exception.class })
     @ResponseBody
     public Response<Object> handleOtherException(HttpServletRequest request, Exception e) {
+        // 判断是否是 SSE 流式请求
+        String accept = request.getHeader("Accept");
+        if (accept != null && accept.contains("text/event-stream")) {
+            // SSE 请求发生异常，仅记录日志，不返回响应（因为流已经开始）
+            log.error("SSE request error: {}, Accept: {}", request.getRequestURI(), accept, e);
+            return null; // 返回 null 表示不处理
+        }
         log.error("{} request error, ", request.getRequestURI(), e);
         return Response.fail(ResponseCodeEnum.SYSTEM_ERROR);
+    }
+
+    /**
+     * SSE 流式请求客户端断开连接异常（仅记录日志，不返回响应）
+     * 因为 SSE 流已经开始，客户端断开后无法再发送错误信息
+     */
+    @ExceptionHandler({ AsyncRequestNotUsableException.class })
+    public void handleAsyncRequestNotUsableException(AsyncRequestNotUsableException e) {
+        // 客户端主动断开连接，仅记录日志
+        log.warn("SSE request connection closed by client: {}", e.getMessage());
     }
 }
